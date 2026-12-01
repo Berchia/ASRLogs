@@ -97,6 +97,33 @@ end
 
 -- ── Recording ────────────────────────────────────────────────────────────────────────────────
 
+-- The hero's stats (AZSSTATS, as the character window shows them), kept whenever one moves.
+local STAT_KEYS = { "dmg", "crit", "critd", "cdr", "area", "tgt", "double", "echo", "red", "cap",
+	"regen", "ls", "kh", "thorns", "spd", "pick", "gold", "lives" };
+local MAX_STATS = 400;
+local lastStats;
+local crits = {};          -- AZSCRITS: each spell's biggest critical strike
+
+local function SampleStats(t)
+	local s = AZS_RUNSTATS;
+	if not cur or not s or not next(s) then return; end
+	local row, changed = { t = Round(t, 1) }, lastStats == nil;
+	for _, key in ipairs(STAT_KEYS) do
+		local v = tonumber(s[key]);
+		if v then
+			row[key] = v;
+			if not lastStats or lastStats[key] ~= v then
+				changed = true;
+			end
+		end
+	end
+	if not changed then return; end
+	cur.stats = cur.stats or {};
+	if table.getn(cur.stats) >= MAX_STATS then return; end
+	table.insert(cur.stats, row);
+	lastStats = row;
+end
+
 local function Sample(force)
 	if not cur then return; end
 	local t = RunTime();
@@ -120,7 +147,10 @@ local function Sample(force)
 		k = Num(r.kills),
 		g = Num(r.gold),
 		a = abilities,
+		-- health, its most, shield and the run's damage taken so far
+		hp = Num(r.hp), hpm = Num(r.hpm), sh = Num(r.sh), tk = Num(r.taken),
 	});
+	SampleStats(t);
 	if Num(r.lvl) > (cur.level or 0) then
 		if cur.level and cur.level > 0 then
 			AddEvent("level", { level = Num(r.lvl) });
@@ -256,6 +286,20 @@ local function Snapshot()
 		table.insert(cur.spells, { key = s.key, spell = tonumber(s.spell), rank = Num(s.rank) });
 	end
 	SaveKit();
+	-- damage taken by source (AZSTAKEN) and the biggest critical strikes (AZSCRITS)
+	if table.getn(AZS_TAKEN or {}) > 0 then
+		cur.taken = {};
+		for i = 1, table.getn(AZS_TAKEN) do
+			local l = AZS_TAKEN[i];
+			table.insert(cur.taken, { source = l.source, dmg = Num(l.dmg) });
+		end
+	end
+	if table.getn(crits) > 0 then
+		cur.crits = {};
+		for i = 1, table.getn(crits) do
+			table.insert(cur.crits, { name = crits[i].name, spell = tonumber(crits[i].spell), best = Num(crits[i].best) });
+		end
+	end
 	cur.talents = Talents(classToken) or cur.talents;
 	cur.duration = Round(RunTime(), 1);
 end
@@ -326,6 +370,7 @@ local function Finish(result)
 			cur.zname or cur.zone or "run", cur.result, date("!%M:%S", cur.duration or 0)));
 	end
 	cur = nil;
+	crits = {};
 end
 
 local function Start(id)
@@ -355,6 +400,7 @@ local function Start(id)
 			TrackAll(true);
 			lastSampleAt = -999;
 			bossStates, openFights, lastFight, lastFightEnd, bannerBosses = {}, {}, nil, nil, {};
+			lastStats = nil;
 			for j = 1, table.getn(AZS_SCHEDULE or {}) do
 				bossStates[j] = AZS_SCHEDULE[j].state;
 			end
@@ -363,7 +409,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.3.0",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.4.0",
 		key = key,
 		id = id,
 		char = name,
@@ -381,6 +427,7 @@ local function Start(id)
 	};
 	lastSampleAt = -999;
 	bossStates, openFights, lastFight, lastFightEnd, bannerBosses = {}, {}, nil, nil, {};
+	lastStats = nil;
 	for i = 1, table.getn(AZS_SCHEDULE or {}) do
 		bossStates[i] = AZS_SCHEDULE[i].state;
 	end
@@ -517,6 +564,11 @@ frame:SetScript("OnEvent", function(self, event, name)
 			AZS.On("AZSSPELLS", function() Track("spell"); end);
 			AZS.On("AZSGEAR", function() Track("gear"); end);
 			AZS.On("AZSARMOR", function() Track("armor"); end);
+			AZS.On("AZSCRITS", function(msg)
+				if AZS_List then
+					crits = AZS_List(msg or "", { "name", "best", "spell" });
+				end
+			end);
 		else
 			Print("AzerothSurvivors is not loaded; nothing will be recorded.");
 		end

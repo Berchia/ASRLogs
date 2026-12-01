@@ -2,7 +2,8 @@
 -- Upload page, so nothing has to wait for the game to write SavedVariables.
 --
 -- The text is "ASRLOG1 " and the run as JSON, packed: the timeline's per-ability damage becomes a
--- row of numbers under one list of ability names (`abil`), each sample [t, d, h, l, k, g, {values}],
+-- row of numbers under one list of ability names (`abil`), each sample
+-- [t, d, h, l, k, g, {values}, hp, hpm, tk, sh],
 -- and each event [t, kind, name, text, banner, level]. The website unpacks it.
 
 local EXPORT_TAG = "ASRLOG1 ";
@@ -97,7 +98,8 @@ function ASRLogs_ExportText(rec)
 		for j = 1, table.getn(abil) do
 			values[j] = (s.a and s.a[abil[j]]) or 0;
 		end
-		table.insert(samples, { s.t or 0, s.d or 0, s.h or 0, s.l or 0, s.k or 0, s.g or 0, values });
+		table.insert(samples, { s.t or 0, s.d or 0, s.h or 0, s.l or 0, s.k or 0, s.g or 0, values,
+			s.hp or 0, s.hpm or 0, s.tk or 0, s.sh or 0 });
 	end
 
 	local events = {};
