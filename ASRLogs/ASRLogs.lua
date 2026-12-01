@@ -23,6 +23,8 @@ local lastSampleAt = -999;
 local bossStates = {};     -- AZS_SCHEDULE index -> last state seen
 local openFights = {};     -- AZS_SCHEDULE index -> fight record while the boss is up
 local lastFight, lastFightEnd;
+local bannerBosses = {};   -- boss name -> run second, for bosses only the banners tell of (a rift's)
+local MIN_INCOMPLETE = 30; -- an unfinished run shorter than this is a fragment (a /reload, a run left at once)
 
 local function Num(v) return tonumber(v) or 0; end
 local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff8cd123ASR Logs|r: " .. msg); end
@@ -152,19 +154,29 @@ local function Snapshot()
 	cur.duration = Round(RunTime(), 1);
 end
 
+-- Keep a run unless it is an unfinished fragment; returns whether it was kept.
 local function Store(rec)
 	ASRLogsDB.runs = ASRLogsDB.runs or {};
 	local runs = ASRLogsDB.runs;
+	local keep = rec.result ~= "incomplete" or (rec.zone ~= nil and (rec.duration or 0) >= MIN_INCOMPLETE);
 	for i = 1, table.getn(runs) do
 		if runs[i].key == rec.key then
-			runs[i] = rec;
-			return;
+			if keep then
+				runs[i] = rec;
+			else
+				table.remove(runs, i);
+			end
+			return keep;
 		end
+	end
+	if not keep then
+		return false;
 	end
 	table.insert(runs, rec);
 	while table.getn(runs) > MAX_RUNS do
 		table.remove(runs, 1);
 	end
+	return true;
 end
 
 local function CloseFights(t, killed)
@@ -203,9 +215,10 @@ local function Finish(result)
 			table.insert(cur.death.sources, { from = s.from, damage = s.damage, hits = s.hits, biggest = s.biggest });
 		end
 	end
-	Store(cur);
-	Print(string.format("recorded %s (%s, %s). /asrlogs save to write it for the uploader.",
-		cur.zname or cur.zone or "run", cur.result, date("!%M:%S", cur.duration or 0)));
+	if Store(cur) then
+		Print(string.format("recorded %s (%s, %s). /asrlogs save to write it for the uploader.",
+			cur.zname or cur.zone or "run", cur.result, date("!%M:%S", cur.duration or 0)));
+	end
 	cur = nil;
 end
 
@@ -233,7 +246,7 @@ local function Start(id)
 			cur.events = cur.events or {};
 			cur.fights = cur.fights or {};
 			lastSampleAt = -999;
-			bossStates, openFights, lastFight, lastFightEnd = {}, {}, nil, nil;
+			bossStates, openFights, lastFight, lastFightEnd, bannerBosses = {}, {}, nil, nil, {};
 			for j = 1, table.getn(AZS_SCHEDULE or {}) do
 				bossStates[j] = AZS_SCHEDULE[j].state;
 			end
@@ -242,7 +255,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.1.0",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.1.1",
 		key = key,
 		id = id,
 		char = name,
@@ -259,7 +272,7 @@ local function Start(id)
 		damage = {}, healing = {}, party = {}, spells = {}, gear = {},
 	};
 	lastSampleAt = -999;
-	bossStates, openFights, lastFight, lastFightEnd = {}, {}, nil, nil;
+	bossStates, openFights, lastFight, lastFightEnd, bannerBosses = {}, {}, nil, nil, {};
 	for i = 1, table.getn(AZS_SCHEDULE or {}) do
 		bossStates[i] = AZS_SCHEDULE[i].state;
 	end
@@ -270,7 +283,9 @@ end
 
 local function OnRun()
 	local ph, id = Phase(), RunId();
-	if ph and id and ph ~= "victory" and ph ~= "dead" and (not cur or cur.id ~= id) then
+	-- wait for the zone line: right after a /reload the clock comes before it, under a stand-in id
+	local zoned = AZS_ZONE and AZS_ZONE.zone and tonumber(AZS_ZONE.hub) ~= 1;
+	if ph and id and zoned and ph ~= "victory" and ph ~= "dead" and (not cur or cur.id ~= id) then
 		Start(id);
 	end
 	if not cur then return; end
@@ -323,9 +338,38 @@ local function OnBosses()
 	end
 end
 
+local function Scheduled(name)
+	for i = 1, table.getn(AZS_SCHEDULE or {}) do
+		if AZS_SCHEDULE[i].name == name then
+			return true;
+		end
+	end
+	return false;
+end
+
+-- Bosses outside the schedule (a rift's) show only as banners: "boss" when one comes, "bossdead"
+-- when it falls. A fight is kept once its kill is heard; the website works out its damage from the
+-- timeline, as the boss meter follows the scheduled boss.
+local function BannerBoss(banner)
+	local name = banner.name;
+	if not name or name == "" or Scheduled(name) then
+		return;
+	end
+	local t = RunTime();
+	if banner.kind == "boss" and not bannerBosses[name] then
+		bannerBosses[name] = t;
+	elseif banner.kind == "bossdead" and bannerBosses[name] then
+		table.insert(cur.fights, { name = name, rift = true, start = Round(bannerBosses[name], 1),
+			stop = Round(t, 1), killed = true, dmg = {} });
+		bannerBosses[name] = nil;
+		AddEvent("kill", { name = name });
+	end
+end
+
 local function OnBanner(banner)
 	if banner and cur then
 		AddEvent("banner", { name = banner.name, text = banner.text, banner = banner.kind, boss = banner.boss or nil });
+		BannerBoss(banner);
 	end
 end
 
@@ -372,9 +416,8 @@ frame:SetScript("OnEvent", function(self, event, name)
 		if cur then
 			Sample(true);
 			Snapshot();
-			local copy = cur;
-			copy.result = "incomplete";
-			Store(copy);
+			cur.result = "incomplete";
+			Store(cur);
 		end
 	end
 end);
