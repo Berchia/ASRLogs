@@ -454,7 +454,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.5.2",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.6.0",
 		key = key,
 		id = id,
 		char = name,
@@ -633,7 +633,7 @@ cancel:SetScript("OnClick", function()
 end);
 
 local function ShowCountdown()
-	saveTimer.text:SetText(string.format("|cff8cd123ASR Logs|r: saving your runs in %d…", math.max(1, math.ceil(saveTimer.left or 0))));
+	saveTimer.text:SetText(string.format("|cff8cd123ASR Logs|r: saving your runs in %d...", math.max(1, math.ceil(saveTimer.left or 0))));
 end
 
 saveTimer:SetScript("OnUpdate", function(self, elapsed)
@@ -684,7 +684,7 @@ frame:SetScript("OnEvent", function(self, event, name)
 		if not ASRLogsDB.welcomed then
 			ASRLogsDB.welcomed = true;
 			Print(ABOUT);
-			Print("After a run, type |cff8cd123/asrlogs export|r and paste the text on the website's Upload page. |cff8cd123/asrlogs|r lists every command.");
+			Print("After a run, type |cff8cd123/asrlogs export|r and paste the text on the website's Upload page. |cff8cd123/asrlogs|r opens the settings.");
 		end
 		-- once, for anyone who stored more runs than the limit under an older version: nothing is
 		-- dropped now, only when the next run is stored, so there is time to upload them first
@@ -725,55 +725,100 @@ frame:SetScript("OnEvent", function(self, event, name)
 	end
 end);
 
+-- ── Settings, shared by the commands and the settings window (Settings.lua) ─────────────────
+
+local function SetAutoSave(on)
+	ASRLogsDB.autoSave = on and true or false;
+	if on then
+		Print("auto-save |cff8cd123on|r. After each finished run, once you are back in the hub, the UI reloads once so the game writes your runs and the ASR Logs Uploader can send them. Keep the uploader running.");
+		Notice("auto-save on. Back in the hub after a run, the UI reloads once for the uploader.");
+		if savePending and not cur and tonumber(AZS_ZONE and AZS_ZONE.hub) == 1 then
+			AutoSaveSoon();
+		end
+	else
+		saveTimer:Hide();
+		Print("auto-save off. Use /asrlogs export or /asrlogs save after a run.");
+		Notice("auto-save off.");
+	end
+end
+
+-- trimNow: drop the runs past the new limit straight away (the command). The settings slider
+-- leaves them until the next run is stored, so dragging it can never delete anything by itself.
+local function SetKeep(n, trimNow)
+	ASRLogsDB.keep = math.max(KEEP_MIN, math.min(KEEP_MAX, math.floor(tonumber(n) or DEFAULT_KEEP)));
+	if trimNow then
+		Trim();
+	end
+	return KeepLimit();
+end
+
+local function ClearRuns()
+	local n = table.getn(ASRLogsDB.runs or {});
+	ASRLogsDB.runs = {};
+	Print(string.format("forgot %d stored run(s). Runs you uploaded are still on the website.", n));
+	Notice(string.format("forgot %d stored run(s).", n));
+end
+
+local function PrintHelp()
+	Print(ABOUT);
+	Print(string.format("%d of %d run(s) stored. %s Auto-save %s.", table.getn(ASRLogsDB.runs or {}), KeepLimit(),
+		cur and ("Recording " .. (cur.zname or cur.zone or "a run") .. ".") or "Not recording.",
+		ASRLogsDB.autoSave and "on" or "off"));
+	Print("/asrlogs - settings window   /asrlogs help - these lines");
+	Print("/asrlogs export - copy your latest run for the website (/asrlogs export 2 for the one before)");
+	Print("/asrlogs save - write runs to disk for the uploader (reloads the UI)   /asrlogs clear - forget stored runs");
+	Print("/asrlogs auto on|off - write finished runs for the uploader by itself, back in the hub");
+	Print(string.format("/asrlogs keep <%d-%d> - how many runs to keep (now %d; fewer loads faster)", KEEP_MIN, KEEP_MAX, KeepLimit()));
+end
+
+-- What Settings.lua needs from here.
+ASRLogs_API = {
+	WEBSITE = WEBSITE, KEEP_MIN = KEEP_MIN, KEEP_MAX = KEEP_MAX, DEFAULT_KEEP = DEFAULT_KEEP,
+	KeepLimit = KeepLimit, SetKeep = SetKeep, SetAutoSave = SetAutoSave, ClearRuns = ClearRuns,
+	RunName = RunName,
+	Recording = function() return cur; end,
+	RunTime = RunTime,
+};
+
 SLASH_ASRLOGS1 = "/asrlogs";
 SlashCmdList["ASRLOGS"] = function(msg)
 	msg = string.lower(msg or "");
 	local cmd, arg = string.match(msg, "^(%S*)%s*(.-)$");
-	if cmd == "export" then
+	if cmd == "" then
+		if ASRLogs_ShowSettings then
+			ASRLogs_ShowSettings();
+		else
+			PrintHelp();
+		end
+	elseif cmd == "help" then
+		PrintHelp();
+	elseif cmd == "export" then
 		ASRLogs_ShowExport(tonumber(arg) or 1);
 	elseif cmd == "save" then
 		ReloadUI();
 	elseif cmd == "auto" then
-		if arg == "on" then
-			ASRLogsDB.autoSave = true;
-			Print("auto-save |cff8cd123on|r. After each finished run, once you are back in the hub, the UI reloads once so the game writes your runs and the ASR Logs Uploader can send them. Keep the uploader running. |cff8cd123/asrlogs auto off|r to stop.");
-			Notice("auto-save on. Back in the hub after a run, the UI reloads once for the uploader.");
-			if savePending and not cur and tonumber(AZS_ZONE and AZS_ZONE.hub) == 1 then
-				AutoSaveSoon();
-			end
-		elseif arg == "off" then
-			ASRLogsDB.autoSave = false;
-			saveTimer:Hide();
-			Print("auto-save off. Use /asrlogs export or /asrlogs save after a run.");
-			Notice("auto-save off.");
+		if arg == "on" or arg == "off" then
+			SetAutoSave(arg == "on");
 		else
 			Print("auto-save is " .. (ASRLogsDB.autoSave and "|cff8cd123on|r" or "off") .. ". /asrlogs auto on  or  /asrlogs auto off");
 			Notice("auto-save is " .. (ASRLogsDB.autoSave and "on" or "off") .. ".");
 		end
 	elseif cmd == "keep" then
-		local n = tonumber(arg);
-		if n then
-			ASRLogsDB.keep = math.max(KEEP_MIN, math.min(KEEP_MAX, math.floor(n)));
+		if tonumber(arg) then
+			SetKeep(arg, true);
 			Print(string.format("keeping the newest %d runs.", KeepLimit()));
 			Notice(string.format("keeping the newest %d runs.", KeepLimit()));
-			-- asked for: trim straight away
-			Trim();
 		else
 			Print(string.format("keeping the newest %d runs (%d stored). |cff8cd123/asrlogs keep <%d-%d>|r to change it.",
 				KeepLimit(), table.getn(ASRLogsDB.runs or {}), KEEP_MIN, KEEP_MAX));
 			Notice(string.format("keeping the newest %d runs.", KeepLimit()));
 		end
 	elseif cmd == "clear" then
-		ASRLogsDB.runs = {};
-		Print("stored runs cleared.");
+		ClearRuns();
 	else
-		Print(ABOUT);
-		Print(string.format("%d of %d run(s) stored. %s Auto-save %s.", table.getn(ASRLogsDB.runs or {}), KeepLimit(),
-			cur and ("Recording " .. (cur.zname or cur.zone or "a run") .. ".") or "Not recording.",
-			ASRLogsDB.autoSave and "on" or "off"));
-		Print("/asrlogs export - copy your latest run for the website (/asrlogs export 2 for the one before)");
-		Print("/asrlogs save - write runs to disk for the uploader (reloads the UI)   /asrlogs clear - forget stored runs");
-		Print("/asrlogs auto on|off - write finished runs for the uploader by itself, back in the hub");
-		Print(string.format("/asrlogs keep <%d-%d> - how many runs to keep (now %d; fewer loads faster)", KEEP_MIN, KEEP_MAX, KeepLimit()));
+		PrintHelp();
+	end
+	if ASRLogs_RefreshSettings then
+		ASRLogs_RefreshSettings();
 	end
 end;

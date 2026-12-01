@@ -22,11 +22,23 @@ Play a run. When it ends, the addon says so in chat. Then do one of these:
 
 Addons can't use the network, so the uploader (a small program on your PC) does the sending.
 
+## Settings
+
+Type `/asrlogs`, or open Interface → AddOns → ASR Logs, for the settings window:
+
+- **What it does and where runs go:** the website address in a box you can copy.
+- **Status:** whether a run is being recorded, and how many runs are stored.
+- **Auto-save:** a checkbox.
+- **Runs to keep:** a slider from 1 to 30. It never deletes anything by itself. Below the number stored, it warns that the oldest will be dropped when your next run is stored.
+- **Stored runs:** newest first, with zone, result, time and date, and a Copy button for each.
+- **Buttons:** Export latest, Save now, and Clear all (asks first).
+
 Commands:
 
 | Command | Does |
 |---|---|
-| `/asrlogs` | How many runs are stored, whether one is being recorded, and whether auto-save is on |
+| `/asrlogs` | Open or close the settings window |
+| `/asrlogs help` | What the addon does, its status, and these commands |
 | `/asrlogs export` | Copy window for your latest run (`/asrlogs export 2` for the one before) |
 | `/asrlogs save` | Write stored runs to disk now (reloads the UI) |
 | `/asrlogs auto on` / `off` | Write finished runs for the uploader by itself, back in the hub |

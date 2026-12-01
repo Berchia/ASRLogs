@@ -131,7 +131,7 @@ local win, shown;
 local function RunTitle(rec)
 	local result = ({ victory = "Victory", dead = "Fallen", incomplete = "Incomplete" })[rec.result or ""] or (rec.result or "?");
 	local secs = math.floor(tonumber(rec.duration) or 0);
-	return string.format("%s — %s — %s — %d:%02d", rec.char or "?", rec.zname or rec.zone or "?",
+	return string.format("%s - %s - %s - %d:%02d", rec.char or "?", rec.zname or rec.zone or "?",
 		result, math.floor(secs / 60), math.fmod(secs, 60));
 end
 
@@ -139,7 +139,7 @@ local function Fill()
 	local runs = ASRLogsDB and ASRLogsDB.runs or {};
 	local count = table.getn(runs);
 	if count == 0 then
-		win.title:SetText("ASR Logs — no runs stored yet");
+		win.title:SetText("ASR Logs - no runs stored yet");
 		win.edit:SetText("");
 		return;
 	end

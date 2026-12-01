@@ -2,6 +2,19 @@
 
 Versions 0.1.0 to 0.3.0 were not kept when they were replaced. Their commits here were rebuilt from the changes made in each version, so they may differ in small details from the files that were installed at the time.
 
+## 0.6.0 (2026-12-01)
+
+- New settings window. `/asrlogs` opens it, as does a button under Interface → AddOns → ASR Logs. It has:
+  - what the addon does and the website address to copy
+  - whether a run is recording and how many runs are stored
+  - the auto-save checkbox
+  - a 1-30 slider for how many runs to keep
+  - the stored runs (newest first, with a Copy button each)
+  - Export latest, Save now and Clear all (with a confirmation)
+- The keep slider never deletes runs by itself. Below the number stored, it warns that the oldest go when your next run is stored. `/asrlogs keep <n>` still trims at once.
+- `/asrlogs help` prints the status and commands (what `/asrlogs` printed before).
+- Text that the game's font could draw as boxes (ellipsis, long dash) now uses plain characters.
+
 ## 0.5.2 (2026-12-01)
 
 - Keeps the newest 10 runs instead of 60, so logins and reloads stay quick. The game reads and writes the whole saved file each time, and 60 long runs could reach about 6 MB.
