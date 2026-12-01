@@ -216,7 +216,7 @@ local function Finish(result)
 		end
 	end
 	if Store(cur) then
-		Print(string.format("recorded %s (%s, %s). /asrlogs save to write it for the uploader.",
+		Print(string.format("recorded %s (%s, %s). Type |cff8cd123/asrlogs export|r to copy it for the website.",
 			cur.zname or cur.zone or "run", cur.result, date("!%M:%S", cur.duration or 0)));
 	end
 	cur = nil;
@@ -255,7 +255,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.1.1",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.2.0",
 		key = key,
 		id = id,
 		char = name,
@@ -425,14 +425,18 @@ end);
 SLASH_ASRLOGS1 = "/asrlogs";
 SlashCmdList["ASRLOGS"] = function(msg)
 	msg = string.lower(msg or "");
-	if msg == "save" then
+	local cmd, arg = string.match(msg, "^(%S*)%s*(.-)$");
+	if cmd == "export" then
+		ASRLogs_ShowExport(tonumber(arg) or 1);
+	elseif cmd == "save" then
 		ReloadUI();
-	elseif msg == "clear" then
+	elseif cmd == "clear" then
 		ASRLogsDB.runs = {};
 		Print("stored runs cleared.");
 	else
 		Print(string.format("%d run(s) stored. %s", table.getn(ASRLogsDB.runs or {}),
 			cur and ("Recording " .. (cur.zname or cur.zone or "a run") .. ".") or "Not recording."));
-		Print("/asrlogs save - write runs to disk now (reloads the UI)   /asrlogs clear - forget stored runs");
+		Print("/asrlogs export - copy your latest run for the website (/asrlogs export 2 for the one before)");
+		Print("/asrlogs save - write runs to disk for the uploader (reloads the UI)   /asrlogs clear - forget stored runs");
 	end
 end;
