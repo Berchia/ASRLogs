@@ -1,0 +1,395 @@
+-- ASR Logs: records every Azeroth Survivors Reborn run into ASRLogsDB (SavedVariables) for the
+-- ASR Logs uploader to send to the website.
+--
+-- It listens to the server's addon lines through AzerothSurvivors' router (AZS.On), after the game
+-- addon has parsed them into its globals:
+--   AZSZONE   -> AZS_ZONE   (zone, zname, diff, dt, affixes, len, run, hub)
+--   AZSRUN    -> AZS_RUN    (t, ph, lvl, kills, gold, endless, rift, hunt)   ~once a second
+--   AZSBOSSES -> AZS_SCHEDULE ({ index, at, name, final, state = up|dead|... })
+--   AZSMETER / AZSHEAL / AZSBOSSDMG / AZSGROUP -> AZS_METER, AZS_HEALING, AZS_BOSSMETER, AZS_PARTY
+--   AZSSPELLS -> AZS_SPELLS, AZSGEAR -> AZS_GEAR, AZSDEATH -> AZS_DEATH, AZSEND -> AZS_END
+--
+-- SavedVariables are only written on /reload or logout: "/asrlogs save" reloads the UI so the
+-- uploader sees a finished run straight away.
+
+local FORMAT = 1;          -- the shape of a run record; the website checks it
+local MAX_RUNS = 60;       -- oldest runs are dropped past this (the website keeps them)
+local SAMPLE_EVERY = 5;    -- run seconds between timeline samples
+local MAX_EVENTS = 300;
+local BOSS_METER_GRACE = 3; -- keep reading the boss meter this long after a boss leaves "up"
+
+local cur;                 -- the run being recorded
+local lastSampleAt = -999;
+local bossStates = {};     -- AZS_SCHEDULE index -> last state seen
+local openFights = {};     -- AZS_SCHEDULE index -> fight record while the boss is up
+local lastFight, lastFightEnd;
+
+local function Num(v) return tonumber(v) or 0; end
+local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff8cd123ASR Logs|r: " .. msg); end
+local function RunTime() return (AZS_GetRunTime and AZS_GetRunTime()) or Num(AZS_RUN and AZS_RUN.t); end
+local function Round(v, places) local m = 10 ^ (places or 0); return math.floor(v * m + 0.5) / m; end
+
+local function RunId()
+	if AZS_API_RunId then
+		return AZS_API_RunId();
+	end
+	return AZS_ZONE and AZS_ZONE.run and tostring(AZS_ZONE.run) or nil;
+end
+
+local function Phase()
+	if AZS_GetPhase then
+		return AZS_GetPhase();
+	end
+	if AZS_ZONE and tonumber(AZS_ZONE.hub) == 1 then
+		return nil;
+	end
+	return AZS_RUN and AZS_RUN.ph;
+end
+
+-- A meter's lines as { name, spell, dmg } with the most first.
+local function CopyMeter(lines)
+	local out = {};
+	for i = 1, table.getn(lines or {}) do
+		local l = lines[i];
+		table.insert(out, { name = l.name, spell = tonumber(l.spell), dmg = Num(l.dmg) });
+	end
+	table.sort(out, function(a, b) return a.dmg > b.dmg; end);
+	return out;
+end
+
+local function MeterTotal(lines)
+	local total = 0;
+	for i = 1, table.getn(lines or {}) do
+		total = total + Num(lines[i].dmg);
+	end
+	return total;
+end
+
+local function AddEvent(kind, fields)
+	if not cur or table.getn(cur.events) >= MAX_EVENTS then
+		return;
+	end
+	fields = fields or {};
+	fields.t = Round(RunTime(), 1);
+	fields.kind = kind;
+	table.insert(cur.events, fields);
+end
+
+local function Mode()
+	local r = AZS_RUN or {};
+	if Num(r.endless) > 0 then return "endless"; end
+	if Num(r.rift) > 0 then return "rift"; end
+	if Num(r.hunt) > 0 then return "hunt"; end
+	return "normal";
+end
+
+local function Talents(classToken)
+	if not classToken then return nil; end
+	local ok, value = pcall(GetCVar, "azsTalents" .. classToken);
+	if ok and value and value ~= "" then
+		return value;
+	end
+	return nil;
+end
+
+-- ── Recording ────────────────────────────────────────────────────────────────────────────────
+
+local function Sample(force)
+	if not cur then return; end
+	local t = RunTime();
+	if not force and t - lastSampleAt < SAMPLE_EVERY then
+		return;
+	end
+	lastSampleAt = t;
+	local abilities = {};
+	for i = 1, table.getn(AZS_METER or {}) do
+		local l = AZS_METER[i];
+		if l.name then
+			abilities[l.name] = Num(l.dmg);
+		end
+	end
+	local r = AZS_RUN or {};
+	table.insert(cur.samples, {
+		t = Round(t, 1),
+		d = MeterTotal(AZS_METER),
+		h = MeterTotal(AZS_HEALING),
+		l = Num(r.lvl),
+		k = Num(r.kills),
+		g = Num(r.gold),
+		a = abilities,
+	});
+	if Num(r.lvl) > (cur.level or 0) then
+		if cur.level and cur.level > 0 then
+			AddEvent("level", { level = Num(r.lvl) });
+		end
+		cur.level = Num(r.lvl);
+	end
+end
+
+local function Snapshot()
+	if not cur then return; end
+	local _, classToken = UnitClass("player");
+	cur.damage = CopyMeter(AZS_METER);
+	cur.healing = CopyMeter(AZS_HEALING);
+	cur.party = {};
+	for i = 1, table.getn(AZS_PARTY or {}) do
+		local p = AZS_PARTY[i];
+		table.insert(cur.party, { name = p.name, class = p.class, dmg = Num(p.dmg), dps = Num(p.dps),
+			top = p.top, topdps = Num(p.topdps) });
+	end
+	cur.spells = {};
+	for i = 1, table.getn(AZS_SPELLS or {}) do
+		local s = AZS_SPELLS[i];
+		table.insert(cur.spells, { key = s.key, spell = tonumber(s.spell), rank = Num(s.rank) });
+	end
+	cur.gear = {};
+	for i = 1, table.getn(AZS_GEAR or {}) do
+		local g = AZS_GEAR[i];
+		table.insert(cur.gear, { slot = g.slot, rarity = g.rarity, name = g.name, text = g.text,
+			bonus = g.bonus, amount = g.amount });
+	end
+	cur.talents = Talents(classToken) or cur.talents;
+	cur.duration = Round(RunTime(), 1);
+end
+
+local function Store(rec)
+	ASRLogsDB.runs = ASRLogsDB.runs or {};
+	local runs = ASRLogsDB.runs;
+	for i = 1, table.getn(runs) do
+		if runs[i].key == rec.key then
+			runs[i] = rec;
+			return;
+		end
+	end
+	table.insert(runs, rec);
+	while table.getn(runs) > MAX_RUNS do
+		table.remove(runs, 1);
+	end
+end
+
+local function CloseFights(t, killed)
+	for index, fight in pairs(openFights) do
+		fight.stop = Round(t, 1);
+		fight.killed = killed or false;
+		openFights[index] = nil;
+	end
+end
+
+-- Finish the run; `result` comes from AZSEND, or "incomplete" when the run vanished without one.
+local function Finish(result)
+	if not cur then return; end
+	Sample(true);
+	Snapshot();
+	CloseFights(RunTime(), false);
+	local e = AZS_END or {};
+	cur.result = result or e.result or "incomplete";
+	cur.ended = time();
+	cur.final = {
+		t = Num(e.t), lvl = Num(e.lvl), kills = Num(e.kills), bosses = Num(e.bosses),
+		gold = Num(e.gold), floor = e.floor and Num(e.floor) or nil,
+	};
+	if cur.final.t > 0 then
+		cur.duration = cur.final.t;
+	end
+	if cur.result == "dead" and AZS_DEATH then
+		cur.death = { hits = {}, sources = {} };
+		for i = 1, table.getn(AZS_DEATH.hits or {}) do
+			local h = AZS_DEATH.hits[i];
+			table.insert(cur.death.hits, { at = h.at, from = h.from, spell = h.spell, amount = h.amount,
+				absorbed = h.absorbed, health = h.health, max = h.max, over = h.over });
+		end
+		for i = 1, table.getn(AZS_DEATH.sources or {}) do
+			local s = AZS_DEATH.sources[i];
+			table.insert(cur.death.sources, { from = s.from, damage = s.damage, hits = s.hits, biggest = s.biggest });
+		end
+	end
+	Store(cur);
+	Print(string.format("recorded %s (%s, %s). /asrlogs save to write it for the uploader.",
+		cur.zname or cur.zone or "run", cur.result, date("!%M:%S", cur.duration or 0)));
+	cur = nil;
+end
+
+local function Start(id)
+	if cur and cur.id ~= id then
+		Finish("incomplete");
+	end
+	local z = AZS_ZONE or {};
+	local name = UnitName("player");
+	local _, classToken = UnitClass("player");
+	local className = UnitClass("player");
+	local started = time();
+	-- The server's run ids ("azs:r1a2b3c4d") hold across a /reload; older servers' do not.
+	local key = tostring(id) .. "|" .. tostring(name);
+	if not string.find(tostring(id), "^azs:r%x+$") then
+		key = key .. "|" .. started;
+	end
+	-- After a /reload in the middle of a run, carry on with the record kept at logout.
+	for i = 1, table.getn(ASRLogsDB.runs or {}) do
+		local rec = ASRLogsDB.runs[i];
+		if rec.key == key then
+			cur = rec;
+			cur.result, cur.ended = nil, nil;
+			cur.samples = cur.samples or {};
+			cur.events = cur.events or {};
+			cur.fights = cur.fights or {};
+			lastSampleAt = -999;
+			bossStates, openFights, lastFight, lastFightEnd = {}, {}, nil, nil;
+			for j = 1, table.getn(AZS_SCHEDULE or {}) do
+				bossStates[j] = AZS_SCHEDULE[j].state;
+			end
+			return;
+		end
+	end
+	cur = {
+		format = FORMAT,
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.1.0",
+		key = key,
+		id = id,
+		char = name,
+		realm = GetRealmName and GetRealmName() or nil,
+		class = classToken,
+		className = className,
+		zone = z.zone, zname = z.zname, diff = z.diff, dt = Num(z.dt),
+		affixes = z.affixes, length = Num(z.len),
+		mode = Mode(),
+		started = started,
+		startClock = Round(RunTime(), 1),
+		level = 0,
+		samples = {}, events = {}, fights = {},
+		damage = {}, healing = {}, party = {}, spells = {}, gear = {},
+	};
+	lastSampleAt = -999;
+	bossStates, openFights, lastFight, lastFightEnd = {}, {}, nil, nil;
+	for i = 1, table.getn(AZS_SCHEDULE or {}) do
+		bossStates[i] = AZS_SCHEDULE[i].state;
+	end
+	Sample(true);
+end
+
+-- ── The server's lines ───────────────────────────────────────────────────────────────────────
+
+local function OnRun()
+	local ph, id = Phase(), RunId();
+	if ph and id and ph ~= "victory" and ph ~= "dead" and (not cur or cur.id ~= id) then
+		Start(id);
+	end
+	if not cur then return; end
+	cur.mode = Mode() ~= "normal" and Mode() or cur.mode;
+	-- the zone line can come after the run's first clock line
+	if not cur.zone and AZS_ZONE and AZS_ZONE.zone then
+		cur.zone, cur.zname, cur.diff, cur.dt = AZS_ZONE.zone, AZS_ZONE.zname, AZS_ZONE.diff, Num(AZS_ZONE.dt);
+		cur.affixes, cur.length = AZS_ZONE.affixes, Num(AZS_ZONE.len);
+	end
+	if ph == "playing" or ph == "choosing" then
+		Sample(false);
+	end
+	-- the boss meter, while a fight is on and a moment after it
+	local t = RunTime();
+	for _, fight in pairs(openFights) do
+		fight.dmg = CopyMeter(AZS_BOSSMETER);
+	end
+	if lastFight and lastFightEnd and t - lastFightEnd <= BOSS_METER_GRACE then
+		lastFight.dmg = CopyMeter(AZS_BOSSMETER);
+	end
+end
+
+local function OnBosses()
+	if not cur then return; end
+	local t = RunTime();
+	for i = 1, table.getn(AZS_SCHEDULE or {}) do
+		local b = AZS_SCHEDULE[i];
+		local was = bossStates[i];
+		if b.state ~= was then
+			if b.state == "up" then
+				local fight = { name = b.name, final = (Num(b.final) == 1), start = Round(t, 1), dmg = {} };
+				table.insert(cur.fights, fight);
+				openFights[i] = fight;
+				AddEvent("boss", { name = b.name });
+			elseif was == "up" then
+				local fight = openFights[i];
+				if fight then
+					fight.stop = Round(t, 1);
+					fight.killed = (b.state == "dead");
+					fight.dmg = CopyMeter(AZS_BOSSMETER);
+					openFights[i] = nil;
+					lastFight, lastFightEnd = fight, t;
+				end
+				if b.state == "dead" then
+					AddEvent("kill", { name = b.name });
+				end
+			end
+			bossStates[i] = b.state;
+		end
+	end
+end
+
+local function OnBanner(banner)
+	if banner and cur then
+		AddEvent("banner", { name = banner.name, text = banner.text, banner = banner.kind, boss = banner.boss or nil });
+	end
+end
+
+local function OnEnd()
+	if not cur then
+		-- an end screen for a run heard of only now (a /reload at the very end)
+		local id = RunId();
+		if not id then return; end
+		Start(id);
+	end
+	Finish(AZS_END and AZS_END.result);
+end
+
+local function OnZone()
+	-- back in the hub, or a new run's zone, with the old run never ended
+	if cur and (tonumber(AZS_ZONE and AZS_ZONE.hub) == 1 or RunId() ~= cur.id) then
+		Finish("incomplete");
+	end
+end
+
+-- ── Setup ────────────────────────────────────────────────────────────────────────────────────
+
+local frame = CreateFrame("Frame");
+frame:RegisterEvent("ADDON_LOADED");
+frame:RegisterEvent("PLAYER_LOGOUT");
+frame:SetScript("OnEvent", function(self, event, name)
+	if event == "ADDON_LOADED" and name == "ASRLogs" then
+		ASRLogsDB = ASRLogsDB or {};
+		ASRLogsDB.runs = ASRLogsDB.runs or {};
+		ASRLogsDB.format = FORMAT;
+		if AZS and AZS.On then
+			AZS.On("AZSRUN", OnRun);
+			AZS.On("AZSBOSSES", OnBosses);
+			AZS.On("AZSEND", OnEnd);
+			AZS.On("AZSZONE", OnZone);
+		else
+			Print("AzerothSurvivors is not loaded; nothing will be recorded.");
+		end
+		if AZS_RegisterBannerHandler then
+			AZS_RegisterBannerHandler(OnBanner);
+		end
+	elseif event == "PLAYER_LOGOUT" then
+		-- keep what there is of a run still going; the website marks it incomplete
+		if cur then
+			Sample(true);
+			Snapshot();
+			local copy = cur;
+			copy.result = "incomplete";
+			Store(copy);
+		end
+	end
+end);
+
+SLASH_ASRLOGS1 = "/asrlogs";
+SlashCmdList["ASRLOGS"] = function(msg)
+	msg = string.lower(msg or "");
+	if msg == "save" then
+		ReloadUI();
+	elseif msg == "clear" then
+		ASRLogsDB.runs = {};
+		Print("stored runs cleared.");
+	else
+		Print(string.format("%d run(s) stored. %s", table.getn(ASRLogsDB.runs or {}),
+			cur and ("Recording " .. (cur.zname or cur.zone or "a run") .. ".") or "Not recording."));
+		Print("/asrlogs save - write runs to disk now (reloads the UI)   /asrlogs clear - forget stored runs");
+	end
+end;

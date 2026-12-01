@@ -1,0 +1,8 @@
+## Interface: 30300
+## Title: |cff8cd123ASR|r Logs
+## Notes: Records every run for upload to the ASR Logs website. /asrlogs
+## Version: 0.1.0
+## Dependencies: AzerothSurvivors
+## OptionalDeps: AzerothSurvivorsAPI
+## SavedVariables: ASRLogsDB
+ASRLogs.lua
