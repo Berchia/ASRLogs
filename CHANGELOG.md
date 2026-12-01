@@ -2,6 +2,12 @@
 
 Versions 0.1.0 to 0.3.0 were not kept when they were replaced. Their commits here were rebuilt from the changes made in each version, so they may differ in small details from the files that were installed at the time.
 
+## 0.5.1 (2026-12-01)
+
+- The addon says what it does and where runs go. A welcome in chat the first time it loads, `/asrlogs`, and the end-of-run message all name the website, asr-logs.azreborn.workers.dev.
+- The export window shows the website address in a box you can copy (links can't be clicked in game).
+- The addon list's description names the website; the .toc gains `Author`, `X-Website` and `X-Source`.
+
 ## 0.5.0 (2026-12-01)
 
 - `/asrlogs auto on`: optional auto-save, off unless you turn it on. After a finished run, once you are back in the hub, the UI reloads once so the game writes your runs and the ASR Logs Uploader sends them. Never during a run, on its end screen or in combat. `/asrlogs auto off` stops it.

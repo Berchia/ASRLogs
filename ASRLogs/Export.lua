@@ -161,7 +161,7 @@ end
 local function Build()
 	win = CreateFrame("Frame", "ASRLogsExportFrame", UIParent);
 	win:SetWidth(600);
-	win:SetHeight(340);
+	win:SetHeight(370);
 	win:SetPoint("CENTER");
 	win:SetFrameStrata("DIALOG");
 	win:SetBackdrop({
@@ -187,10 +187,32 @@ local function Build()
 
 	local hint = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
 	hint:SetPoint("TOPLEFT", 22, -40);
-	hint:SetText("Press |cff8cd123Ctrl+C|r to copy, then paste it on the ASR Logs Upload page.");
+	hint:SetText("Press |cff8cd123Ctrl+C|r to copy the run, then paste it on the website's Upload page:");
+
+	-- the website, in a box of its own so it can be copied too (links cannot be clicked in game)
+	local site = ASRLOGS_WEBSITE or "asr-logs.azreborn.workers.dev";
+	local url = CreateFrame("EditBox", nil, win, "InputBoxTemplate");
+	url:SetWidth(300);
+	url:SetHeight(20);
+	url:SetPoint("TOPLEFT", 28, -56);
+	url:SetAutoFocus(false);
+	url:SetFontObject(ChatFontNormal);
+	url:SetText(site);
+	url:SetCursorPosition(0);
+	url:SetScript("OnEditFocusGained", function(self) self:HighlightText(); end);
+	url:SetScript("OnTextChanged", function(self, userInput)
+		if userInput and self:GetText() ~= site then
+			self:SetText(site);
+			self:HighlightText();
+		end
+	end);
+	url:SetScript("OnEscapePressed", function(self) self:ClearFocus(); end);
+	local urlHint = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall");
+	urlHint:SetPoint("LEFT", url, "RIGHT", 10, 0);
+	urlHint:SetText("click, then Ctrl+C to copy the address");
 
 	local scroll = CreateFrame("ScrollFrame", "ASRLogsExportScroll", win, "UIPanelScrollFrameTemplate");
-	scroll:SetPoint("TOPLEFT", 22, -60);
+	scroll:SetPoint("TOPLEFT", 22, -86);
 	scroll:SetPoint("BOTTOMRIGHT", -42, 48);
 
 	local edit = CreateFrame("EditBox", nil, scroll);

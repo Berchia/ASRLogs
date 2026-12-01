@@ -1,6 +1,10 @@
 # ASR Logs
 
-An addon for **Azeroth Survivors Reborn** that records every run you play, for uploading to the ASR Logs website: run reports, damage breakdowns, boss fights, builds and rankings.
+An addon for **Azeroth Survivors Reborn** that records every run you play, for uploading to the ASR Logs website:
+
+### 🌐 [asr-logs.azreborn.workers.dev](https://asr-logs.azreborn.workers.dev)
+
+There you get run reports, damage by ability over time, boss fights, survival and stats, side-by-side run comparisons, popular builds per class, and rankings for whole runs and each boss.
 
 ## Install
 

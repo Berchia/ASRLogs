@@ -14,6 +14,10 @@
 -- the hub after each finished run. "/asrlogs export" copies a run without any reload.
 
 local FORMAT = 1;          -- the shape of a run record; the website checks it
+-- where runs are uploaded and looked at (also the .toc's X-Website)
+ASRLOGS_WEBSITE = "asr-logs.azreborn.workers.dev";
+local WEBSITE = ASRLOGS_WEBSITE;
+local ABOUT = "records every run you play: damage by ability over time, boss fights, every pick and upgrade, talents and gear, health, damage taken, stats and the death recap. Upload runs at |cff8cd123" .. WEBSITE .. "|r for run reports, comparisons, builds and rankings.";
 local MAX_RUNS = 60;       -- oldest runs are dropped past this (the website keeps them)
 local SAMPLE_EVERY = 5;    -- run seconds between timeline samples
 local MAX_EVENTS = 500;
@@ -368,7 +372,7 @@ local function Finish(result)
 		end
 	end
 	if Store(cur) then
-		Print(string.format("recorded %s (%s, %s). Type |cff8cd123/asrlogs export|r to copy it for the website.",
+		Print(string.format("recorded %s (%s, %s). Type |cff8cd123/asrlogs export|r to copy it for " .. WEBSITE .. ".",
 			cur.zname or cur.zone or "run", cur.result, date("!%M:%S", cur.duration or 0)));
 		if cur.result ~= "incomplete" then
 			savePending = true;
@@ -417,7 +421,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.5.0",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.5.1",
 		key = key,
 		id = id,
 		char = name,
@@ -650,6 +654,12 @@ frame:SetScript("OnEvent", function(self, event, name)
 		ASRLogsDB = ASRLogsDB or {};
 		ASRLogsDB.runs = ASRLogsDB.runs or {};
 		ASRLogsDB.format = FORMAT;
+		-- once, the first time the addon runs: what it does and where runs go
+		if not ASRLogsDB.welcomed then
+			ASRLogsDB.welcomed = true;
+			Print(ABOUT);
+			Print("After a run, type |cff8cd123/asrlogs export|r and paste the text on the website's Upload page. |cff8cd123/asrlogs|r lists every command.");
+		end
 		if AZS and AZS.On then
 			AZS.On("AZSRUN", OnRun);
 			AZS.On("AZSBOSSES", OnBosses);
@@ -709,6 +719,7 @@ SlashCmdList["ASRLOGS"] = function(msg)
 		ASRLogsDB.runs = {};
 		Print("stored runs cleared.");
 	else
+		Print(ABOUT);
 		Print(string.format("%d run(s) stored. %s Auto-save %s.", table.getn(ASRLogsDB.runs or {}),
 			cur and ("Recording " .. (cur.zname or cur.zone or "a run") .. ".") or "Not recording.",
 			ASRLogsDB.autoSave and "on" or "off"));
