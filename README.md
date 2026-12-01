@@ -30,11 +30,14 @@ Commands:
 | `/asrlogs export` | Copy window for your latest run (`/asrlogs export 2` for the one before) |
 | `/asrlogs save` | Write stored runs to disk now (reloads the UI) |
 | `/asrlogs auto on` / `off` | Write finished runs for the uploader by itself, back in the hub |
+| `/asrlogs keep <1-30>` | How many runs to keep (10 by default) |
 | `/asrlogs clear` | Forget the stored runs (the website keeps what it has) |
 
 ## What it records
 
-For each run (the last 60 are kept):
+The addon keeps your newest 10 runs (`/asrlogs keep` changes it, from 1 to 30). The game reads and writes the whole saved file at every login and reload, so fewer runs keep those fast. When a run is dropped, the addon says which one, and anything you uploaded stays on the website.
+
+For each run:
 - Zone, difficulty, mode, class, result, time, level, kills, bosses and gold.
 - Damage and healing by ability, with a sample every 5 seconds for the DPS timeline.
 - Boss fights: when each boss came and fell, and damage by ability during the fight, rift bosses included.

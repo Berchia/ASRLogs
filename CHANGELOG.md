@@ -2,6 +2,14 @@
 
 Versions 0.1.0 to 0.3.0 were not kept when they were replaced. Their commits here were rebuilt from the changes made in each version, so they may differ in small details from the files that were installed at the time.
 
+## 0.5.2 (2026-12-01)
+
+- Keeps the newest 10 runs instead of 60, so logins and reloads stay quick. The game reads and writes the whole saved file each time, and 60 long runs could reach about 6 MB.
+- `/asrlogs keep <1-30>` sets the limit. Lowering it trims straight away; `/asrlogs keep` shows the setting.
+- A dropped run is named in chat and on screen.
+- Upgrading with more runs than the limit: nothing is dropped at load. A warning shows once, and the oldest are dropped only when your next run is stored, so there is time to upload them first.
+- A run saved at logout never drops another; the list is trimmed at the next run.
+
 ## 0.5.1 (2026-12-01)
 
 - The addon says what it does and where runs go. A welcome in chat the first time it loads, `/asrlogs`, and the end-of-run message all name the website, asr-logs.azreborn.workers.dev.

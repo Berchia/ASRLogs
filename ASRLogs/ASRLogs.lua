@@ -18,7 +18,9 @@ local FORMAT = 1;          -- the shape of a run record; the website checks it
 ASRLOGS_WEBSITE = "asr-logs.azreborn.workers.dev";
 local WEBSITE = ASRLOGS_WEBSITE;
 local ABOUT = "records every run you play: damage by ability over time, boss fights, every pick and upgrade, talents and gear, health, damage taken, stats and the death recap. Upload runs at |cff8cd123" .. WEBSITE .. "|r for run reports, comparisons, builds and rankings.";
-local MAX_RUNS = 60;       -- oldest runs are dropped past this (the website keeps them)
+-- How many runs are kept: the game reads and writes the whole file at every login and reload, so
+-- a long list slows those down. The oldest go first (the website keeps what was uploaded).
+local DEFAULT_KEEP, KEEP_MIN, KEEP_MAX = 10, 1, 30;
 local SAMPLE_EVERY = 5;    -- run seconds between timeline samples
 local MAX_EVENTS = 500;
 local MAX_PICKS = 400;     -- ability, jewelry and armor picks and upgrades
@@ -35,6 +37,12 @@ local savePending = false; -- a finished run the game has not written yet (auto-
 
 local function Num(v) return tonumber(v) or 0; end
 local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff8cd123ASR Logs|r: " .. msg); end
+-- an on-screen line in the screen's upper middle, for where there is no chat (the hub)
+local function Notice(text)
+	if UIErrorsFrame then
+		UIErrorsFrame:AddMessage("ASR Logs: " .. text, 0.55, 0.82, 0.14);
+	end
+end
 local function RunTime() return (AZS_GetRunTime and AZS_GetRunTime()) or Num(AZS_RUN and AZS_RUN.t); end
 local function Round(v, places) local m = 10 ^ (places or 0); return math.floor(v * m + 0.5) / m; end
 
@@ -310,8 +318,33 @@ local function Snapshot()
 	cur.duration = Round(RunTime(), 1);
 end
 
--- Keep a run unless it is an unfinished fragment; returns whether it was kept.
-local function Store(rec)
+local function KeepLimit()
+	local n = tonumber(ASRLogsDB and ASRLogsDB.keep) or DEFAULT_KEEP;
+	return math.max(KEEP_MIN, math.min(KEEP_MAX, math.floor(n)));
+end
+
+local function RunName(rec)
+	local secs = math.floor(tonumber(rec.duration) or 0);
+	return string.format("%s %s %d:%02d", rec.zname or rec.zone or "run", rec.result or "", math.floor(secs / 60), math.fmod(secs, 60));
+end
+
+-- Drop the oldest runs past the limit, saying which went.
+local function Trim()
+	local runs = ASRLogsDB.runs or {};
+	local dropped = {};
+	while table.getn(runs) > KeepLimit() do
+		table.insert(dropped, RunName(table.remove(runs, 1)));
+	end
+	if table.getn(dropped) > 0 then
+		Print(string.format("keeping the newest %d runs: dropped %s. Runs you already uploaded are still on the website. |cff8cd123/asrlogs keep <1-30>|r changes the limit.",
+			KeepLimit(), table.concat(dropped, ", ")));
+		Notice(string.format("dropped %d old run(s) to keep the newest %d.", table.getn(dropped), KeepLimit()));
+	end
+end
+
+-- Keep a run unless it is an unfinished fragment; returns whether it was kept. `noTrim`: at
+-- logout, where nobody would see a run being dropped, the list may run one over until next time.
+local function Store(rec, noTrim)
 	ASRLogsDB.runs = ASRLogsDB.runs or {};
 	local runs = ASRLogsDB.runs;
 	local keep = rec.result ~= "incomplete" or (rec.zone ~= nil and (rec.duration or 0) >= MIN_INCOMPLETE);
@@ -329,8 +362,8 @@ local function Store(rec)
 		return false;
 	end
 	table.insert(runs, rec);
-	while table.getn(runs) > MAX_RUNS do
-		table.remove(runs, 1);
+	if not noTrim then
+		Trim();
 	end
 	return true;
 end
@@ -421,7 +454,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.5.1",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.5.2",
 		key = key,
 		id = id,
 		char = name,
@@ -562,13 +595,6 @@ end
 
 local AUTO_SAVE_DELAY = 6;    -- seconds in the hub before the reload: time to read the notice or cancel
 
--- an on-screen line, for when there is no chat to print to
-local function Notice(text)
-	if UIErrorsFrame then
-		UIErrorsFrame:AddMessage("ASR Logs: " .. text, 0.55, 0.82, 0.14);
-	end
-end
-
 local saveTimer = CreateFrame("Frame", "ASRLogsAutoSaveNotice", UIParent);
 saveTimer:SetWidth(380);
 saveTimer:SetHeight(58);
@@ -660,6 +686,15 @@ frame:SetScript("OnEvent", function(self, event, name)
 			Print(ABOUT);
 			Print("After a run, type |cff8cd123/asrlogs export|r and paste the text on the website's Upload page. |cff8cd123/asrlogs|r lists every command.");
 		end
+		-- once, for anyone who stored more runs than the limit under an older version: nothing is
+		-- dropped now, only when the next run is stored, so there is time to upload them first
+		local stored = table.getn(ASRLogsDB.runs);
+		if stored > KeepLimit() and not ASRLogsDB.keepNoticed then
+			ASRLogsDB.keepNoticed = true;
+			Print(string.format("you have %d stored runs; ASR Logs now keeps the newest %d to keep loading fast. Upload any you still need (|cff8cd123/asrlogs export|r, or |cff8cd123/asrlogs save|r for the uploader) before your next run, when the oldest are dropped. |cff8cd123/asrlogs keep 30|r keeps more.",
+				stored, KeepLimit()));
+			Notice(string.format("%d stored runs: the oldest are dropped after your next run (keeping %d). Upload any you need first.", stored, KeepLimit()));
+		end
 		if AZS and AZS.On then
 			AZS.On("AZSRUN", OnRun);
 			AZS.On("AZSBOSSES", OnBosses);
@@ -685,7 +720,7 @@ frame:SetScript("OnEvent", function(self, event, name)
 			Sample(true);
 			Snapshot();
 			cur.result = "incomplete";
-			Store(cur);
+			Store(cur, true);
 		end
 	end
 end);
@@ -715,16 +750,30 @@ SlashCmdList["ASRLOGS"] = function(msg)
 			Print("auto-save is " .. (ASRLogsDB.autoSave and "|cff8cd123on|r" or "off") .. ". /asrlogs auto on  or  /asrlogs auto off");
 			Notice("auto-save is " .. (ASRLogsDB.autoSave and "on" or "off") .. ".");
 		end
+	elseif cmd == "keep" then
+		local n = tonumber(arg);
+		if n then
+			ASRLogsDB.keep = math.max(KEEP_MIN, math.min(KEEP_MAX, math.floor(n)));
+			Print(string.format("keeping the newest %d runs.", KeepLimit()));
+			Notice(string.format("keeping the newest %d runs.", KeepLimit()));
+			-- asked for: trim straight away
+			Trim();
+		else
+			Print(string.format("keeping the newest %d runs (%d stored). |cff8cd123/asrlogs keep <%d-%d>|r to change it.",
+				KeepLimit(), table.getn(ASRLogsDB.runs or {}), KEEP_MIN, KEEP_MAX));
+			Notice(string.format("keeping the newest %d runs.", KeepLimit()));
+		end
 	elseif cmd == "clear" then
 		ASRLogsDB.runs = {};
 		Print("stored runs cleared.");
 	else
 		Print(ABOUT);
-		Print(string.format("%d run(s) stored. %s Auto-save %s.", table.getn(ASRLogsDB.runs or {}),
+		Print(string.format("%d of %d run(s) stored. %s Auto-save %s.", table.getn(ASRLogsDB.runs or {}), KeepLimit(),
 			cur and ("Recording " .. (cur.zname or cur.zone or "a run") .. ".") or "Not recording.",
 			ASRLogsDB.autoSave and "on" or "off"));
 		Print("/asrlogs export - copy your latest run for the website (/asrlogs export 2 for the one before)");
 		Print("/asrlogs save - write runs to disk for the uploader (reloads the UI)   /asrlogs clear - forget stored runs");
 		Print("/asrlogs auto on|off - write finished runs for the uploader by itself, back in the hub");
+		Print(string.format("/asrlogs keep <%d-%d> - how many runs to keep (now %d; fewer loads faster)", KEEP_MIN, KEEP_MAX, KeepLimit()));
 	end
 end;
