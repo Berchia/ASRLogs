@@ -10,7 +10,8 @@
 --   AZSSPELLS -> AZS_SPELLS, AZSGEAR -> AZS_GEAR, AZSDEATH -> AZS_DEATH, AZSEND -> AZS_END
 --
 -- SavedVariables are only written on /reload or logout: "/asrlogs save" reloads the UI so the
--- uploader sees a finished run straight away.
+-- uploader sees a finished run straight away, and "/asrlogs auto on" does it by itself back in
+-- the hub after each finished run. "/asrlogs export" copies a run without any reload.
 
 local FORMAT = 1;          -- the shape of a run record; the website checks it
 local MAX_RUNS = 60;       -- oldest runs are dropped past this (the website keeps them)
@@ -26,6 +27,7 @@ local openFights = {};     -- AZS_SCHEDULE index -> fight record while the boss 
 local lastFight, lastFightEnd;
 local bannerBosses = {};   -- boss name -> run second, for bosses only the banners tell of (a rift's)
 local MIN_INCOMPLETE = 30; -- an unfinished run shorter than this is a fragment (a /reload, a run left at once)
+local savePending = false; -- a finished run the game has not written yet (auto-save, below)
 
 local function Num(v) return tonumber(v) or 0; end
 local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff8cd123ASR Logs|r: " .. msg); end
@@ -368,6 +370,12 @@ local function Finish(result)
 	if Store(cur) then
 		Print(string.format("recorded %s (%s, %s). Type |cff8cd123/asrlogs export|r to copy it for the website.",
 			cur.zname or cur.zone or "run", cur.result, date("!%M:%S", cur.duration or 0)));
+		if cur.result ~= "incomplete" then
+			savePending = true;
+			if ASRLogsDB.autoSave then
+				Print("auto-save is on: your runs are written for the uploader once you are back in the hub.");
+			end
+		end
 	end
 	cur = nil;
 	crits = {};
@@ -409,7 +417,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.4.0",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.5.0",
 		key = key,
 		id = id,
 		char = name,
@@ -539,10 +547,96 @@ local function OnEnd()
 	Finish(AZS_END and AZS_END.result);
 end
 
+-- ── Auto-save (opt in: /asrlogs auto on) ────────────────────────────────────────────────────
+-- An addon cannot send anything over the network, and the game writes SavedVariables only on a
+-- reload or logout. With auto-save on, a finished run is written by one UI reload once the hero is
+-- back in the hub, so the ASR Logs Uploader sends it straight away. Never in a run or on its end
+-- screen; at most once per finished run.
+
+-- The hub has no chat window, so the countdown is a notice in the screen's upper middle (where the
+-- game's own warnings go), with a Cancel button.
+
+local AUTO_SAVE_DELAY = 6;    -- seconds in the hub before the reload: time to read the notice or cancel
+
+-- an on-screen line, for when there is no chat to print to
+local function Notice(text)
+	if UIErrorsFrame then
+		UIErrorsFrame:AddMessage("ASR Logs: " .. text, 0.55, 0.82, 0.14);
+	end
+end
+
+local saveTimer = CreateFrame("Frame", "ASRLogsAutoSaveNotice", UIParent);
+saveTimer:SetWidth(380);
+saveTimer:SetHeight(58);
+saveTimer:SetPoint("TOP", UIParent, "TOP", 0, -150);
+saveTimer:SetFrameStrata("DIALOG");
+saveTimer:SetBackdrop({
+	bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+	edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+	tile = true, tileSize = 16, edgeSize = 16,
+	insets = { left = 4, right = 4, top = 4, bottom = 4 },
+});
+saveTimer:SetBackdropColor(0, 0, 0, 0.85);
+saveTimer:SetBackdropBorderColor(0.55, 0.82, 0.14);
+saveTimer:EnableMouse(true);
+saveTimer:Hide();
+
+saveTimer.text = saveTimer:CreateFontString(nil, "OVERLAY", "GameFontNormal");
+saveTimer.text:SetPoint("TOPLEFT", 14, -12);
+saveTimer.text:SetPoint("RIGHT", -100, 0);
+saveTimer.text:SetJustifyH("LEFT");
+saveTimer.sub = saveTimer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
+saveTimer.sub:SetPoint("TOPLEFT", saveTimer.text, "BOTTOMLEFT", 0, -4);
+saveTimer.sub:SetPoint("RIGHT", -100, 0);
+saveTimer.sub:SetJustifyH("LEFT");
+saveTimer.sub:SetText("The interface reloads once so the uploader can send your run.");
+
+local cancel = CreateFrame("Button", nil, saveTimer, "UIPanelButtonTemplate");
+cancel:SetWidth(80);
+cancel:SetHeight(22);
+cancel:SetPoint("RIGHT", -12, 0);
+cancel:SetText("Cancel");
+cancel:SetScript("OnClick", function()
+	savePending = false;
+	saveTimer:Hide();
+	Notice("auto-save cancelled for this run. /asrlogs save writes it when you are ready.");
+end);
+
+local function ShowCountdown()
+	saveTimer.text:SetText(string.format("|cff8cd123ASR Logs|r: saving your runs in %d…", math.max(1, math.ceil(saveTimer.left or 0))));
+end
+
+saveTimer:SetScript("OnUpdate", function(self, elapsed)
+	self.left = (self.left or 0) - elapsed;
+	if self.left > 0 then
+		ShowCountdown();
+		return;
+	end
+	self:Hide();
+	-- still in the hub, still nothing recording, and not fighting
+	if savePending and not cur and tonumber(AZS_ZONE and AZS_ZONE.hub) == 1 and not (UnitAffectingCombat and UnitAffectingCombat("player")) then
+		savePending = false;
+		ReloadUI();
+	end
+end);
+
+local function AutoSaveSoon()
+	if ASRLogsDB and ASRLogsDB.autoSave and savePending then
+		saveTimer.left = AUTO_SAVE_DELAY;
+		ShowCountdown();
+		saveTimer:Show();
+	end
+end
+
 local function OnZone()
 	-- back in the hub, or a new run's zone, with the old run never ended
 	if cur and (tonumber(AZS_ZONE and AZS_ZONE.hub) == 1 or RunId() ~= cur.id) then
 		Finish("incomplete");
+	end
+	if tonumber(AZS_ZONE and AZS_ZONE.hub) == 1 then
+		AutoSaveSoon();
+	else
+		saveTimer:Hide();
 	end
 end
 
@@ -594,13 +688,32 @@ SlashCmdList["ASRLOGS"] = function(msg)
 		ASRLogs_ShowExport(tonumber(arg) or 1);
 	elseif cmd == "save" then
 		ReloadUI();
+	elseif cmd == "auto" then
+		if arg == "on" then
+			ASRLogsDB.autoSave = true;
+			Print("auto-save |cff8cd123on|r. After each finished run, once you are back in the hub, the UI reloads once so the game writes your runs and the ASR Logs Uploader can send them. Keep the uploader running. |cff8cd123/asrlogs auto off|r to stop.");
+			Notice("auto-save on. Back in the hub after a run, the UI reloads once for the uploader.");
+			if savePending and not cur and tonumber(AZS_ZONE and AZS_ZONE.hub) == 1 then
+				AutoSaveSoon();
+			end
+		elseif arg == "off" then
+			ASRLogsDB.autoSave = false;
+			saveTimer:Hide();
+			Print("auto-save off. Use /asrlogs export or /asrlogs save after a run.");
+			Notice("auto-save off.");
+		else
+			Print("auto-save is " .. (ASRLogsDB.autoSave and "|cff8cd123on|r" or "off") .. ". /asrlogs auto on  or  /asrlogs auto off");
+			Notice("auto-save is " .. (ASRLogsDB.autoSave and "on" or "off") .. ".");
+		end
 	elseif cmd == "clear" then
 		ASRLogsDB.runs = {};
 		Print("stored runs cleared.");
 	else
-		Print(string.format("%d run(s) stored. %s", table.getn(ASRLogsDB.runs or {}),
-			cur and ("Recording " .. (cur.zname or cur.zone or "a run") .. ".") or "Not recording."));
+		Print(string.format("%d run(s) stored. %s Auto-save %s.", table.getn(ASRLogsDB.runs or {}),
+			cur and ("Recording " .. (cur.zname or cur.zone or "a run") .. ".") or "Not recording.",
+			ASRLogsDB.autoSave and "on" or "off"));
 		Print("/asrlogs export - copy your latest run for the website (/asrlogs export 2 for the one before)");
 		Print("/asrlogs save - write runs to disk for the uploader (reloads the UI)   /asrlogs clear - forget stored runs");
+		Print("/asrlogs auto on|off - write finished runs for the uploader by itself, back in the hub");
 	end
 end;
