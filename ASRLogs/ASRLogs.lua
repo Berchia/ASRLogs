@@ -15,7 +15,8 @@
 local FORMAT = 1;          -- the shape of a run record; the website checks it
 local MAX_RUNS = 60;       -- oldest runs are dropped past this (the website keeps them)
 local SAMPLE_EVERY = 5;    -- run seconds between timeline samples
-local MAX_EVENTS = 300;
+local MAX_EVENTS = 500;
+local MAX_PICKS = 400;     -- ability, jewelry and armor picks and upgrades
 local BOSS_METER_GRACE = 3; -- keep reading the boss meter this long after a boss leaves "up"
 
 local cur;                 -- the run being recorded
@@ -128,6 +129,116 @@ local function Sample(force)
 	end
 end
 
+-- ── Picks and upgrades ───────────────────────────────────────────────────────────────────────
+-- Each AZSSPELLS / AZSGEAR / AZSARMOR line is compared with the one before: a new entry is a pick,
+-- the same entry with a higher rank (amulet rank, stars, item level, rarity) an upgrade.
+
+local seen = {};           -- kind -> { identity -> { level, row } }, the last line of each kind
+local SaveKit;
+
+local function AddPick(p)
+	if not cur then return; end
+	cur.picks = cur.picks or {};
+	if table.getn(cur.picks) >= MAX_PICKS then return; end
+	p.t = Round(RunTime(), 1);
+	table.insert(cur.picks, p);
+end
+
+local READERS = {
+	spell = function()
+		local out = {};
+		for i = 1, table.getn(AZS_SPELLS or {}) do
+			local s = AZS_SPELLS[i];
+			if s.key and s.key ~= "" then
+				out[s.key] = { level = Num(s.rank), pick = { kind = "spell", key = s.key, spell = tonumber(s.spell),
+					name = (tonumber(s.spell) and GetSpellInfo(tonumber(s.spell))) or s.key, rank = Num(s.rank) } };
+			end
+		end
+		return out;
+	end,
+	gear = function()
+		local out = {};
+		for i = 1, table.getn(AZS_GEAR or {}) do
+			local g = AZS_GEAR[i];
+			if g.name and g.name ~= "" then
+				out[(g.slot or "") .. "|" .. g.name] = { level = Num(g.amount) * 10 + Num(g.rarity),
+					pick = { kind = "gear", slot = g.slot, name = g.name, icon = g.icon, rarity = g.rarity,
+						rank = Num(g.amount), text = g.text } };
+			end
+		end
+		return out;
+	end,
+	armor = function()
+		local out = {};
+		for i = 1, table.getn(AZS_ARMOR or {}) do
+			local a = AZS_ARMOR[i];
+			if a.name and a.name ~= "" then
+				out[(a.slot or "") .. "|" .. a.name] = { level = Num(a.stars) * 1000 + Num(a.ilvl) + Num(a.rarity) * 100000,
+					pick = { kind = "armor", slot = a.slot, name = a.name, icon = a.icon, rarity = a.rarity,
+						rank = Num(a.stars), ilvl = Num(a.ilvl) } };
+			end
+		end
+		return out;
+	end,
+};
+
+-- quiet: take the line as the starting point without logging it (a /reload in the middle of a run)
+local function Track(kind, quiet)
+	if not cur then return; end
+	local now = READERS[kind]();
+	-- an empty line is the end screen clearing it, not everything being dropped: keep the last one
+	if not next(now) then
+		return;
+	end
+	local before = seen[kind];
+	seen[kind] = now;
+	if kind ~= "spell" then
+		SaveKit();
+	end
+	if quiet then
+		return;
+	end
+	for id, entry in pairs(now) do
+		local old = before and before[id];
+		if not old then
+			entry.pick.act = "new";
+			AddPick(entry.pick);
+		elseif entry.level > old.level then
+			entry.pick.act = "up";
+			entry.pick.from = old.pick.rank;
+			AddPick(entry.pick);
+		end
+	end
+end
+
+local function TrackAll(quiet)
+	seen = {};
+	Track("spell", quiet);
+	Track("gear", quiet);
+	Track("armor", quiet);
+end
+
+-- The jewelry and armor worn, kept as last seen in the run (the end screen clears them).
+SaveKit = function()
+	if not cur then return; end
+	if table.getn(AZS_GEAR or {}) > 0 then
+		cur.gear = {};
+		for i = 1, table.getn(AZS_GEAR) do
+			local g = AZS_GEAR[i];
+			table.insert(cur.gear, { slot = g.slot, rarity = g.rarity, name = g.name, text = g.text,
+				bonus = g.bonus, amount = g.amount, icon = g.icon });
+		end
+	end
+	if table.getn(AZS_ARMOR or {}) > 0 then
+		cur.armor = {};
+		for i = 1, table.getn(AZS_ARMOR) do
+			local a = AZS_ARMOR[i];
+			table.insert(cur.armor, { slot = a.slot, rarity = a.rarity, stars = a.stars, icon = a.icon,
+				name = a.name, set = a.set, stats = a.stats, ilvl = a.ilvl, kind = a.kind });
+		end
+	end
+end
+
 local function Snapshot()
 	if not cur then return; end
 	local _, classToken = UnitClass("player");
@@ -144,12 +255,7 @@ local function Snapshot()
 		local s = AZS_SPELLS[i];
 		table.insert(cur.spells, { key = s.key, spell = tonumber(s.spell), rank = Num(s.rank) });
 	end
-	cur.gear = {};
-	for i = 1, table.getn(AZS_GEAR or {}) do
-		local g = AZS_GEAR[i];
-		table.insert(cur.gear, { slot = g.slot, rarity = g.rarity, name = g.name, text = g.text,
-			bonus = g.bonus, amount = g.amount });
-	end
+	SaveKit();
 	cur.talents = Talents(classToken) or cur.talents;
 	cur.duration = Round(RunTime(), 1);
 end
@@ -245,6 +351,8 @@ local function Start(id)
 			cur.samples = cur.samples or {};
 			cur.events = cur.events or {};
 			cur.fights = cur.fights or {};
+			cur.picks = cur.picks or {};
+			TrackAll(true);
 			lastSampleAt = -999;
 			bossStates, openFights, lastFight, lastFightEnd, bannerBosses = {}, {}, nil, nil, {};
 			for j = 1, table.getn(AZS_SCHEDULE or {}) do
@@ -255,7 +363,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.2.0",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.3.0",
 		key = key,
 		id = id,
 		char = name,
@@ -268,7 +376,7 @@ local function Start(id)
 		started = started,
 		startClock = Round(RunTime(), 1),
 		level = 0,
-		samples = {}, events = {}, fights = {},
+		samples = {}, events = {}, fights = {}, picks = {},
 		damage = {}, healing = {}, party = {}, spells = {}, gear = {},
 	};
 	lastSampleAt = -999;
@@ -277,6 +385,7 @@ local function Start(id)
 		bossStates[i] = AZS_SCHEDULE[i].state;
 	end
 	Sample(true);
+	TrackAll(false);
 end
 
 -- ── The server's lines ───────────────────────────────────────────────────────────────────────
@@ -405,6 +514,9 @@ frame:SetScript("OnEvent", function(self, event, name)
 			AZS.On("AZSBOSSES", OnBosses);
 			AZS.On("AZSEND", OnEnd);
 			AZS.On("AZSZONE", OnZone);
+			AZS.On("AZSSPELLS", function() Track("spell"); end);
+			AZS.On("AZSGEAR", function() Track("gear"); end);
+			AZS.On("AZSARMOR", function() Track("armor"); end);
 		else
 			Print("AzerothSurvivors is not loaded; nothing will be recorded.");
 		end
