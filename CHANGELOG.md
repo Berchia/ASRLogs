@@ -2,6 +2,10 @@
 
 Versions 0.1.0 to 0.3.0 were not kept when they were replaced. Their commits here were rebuilt from the changes made in each version, so they may differ in small details from the files that were installed at the time.
 
+## 0.7.2 (2026-12-02)
+
+- Each damage, healing and critical-strike line keeps the icon the game's own meter shows for it, so the website can show icons for amulets, procs and anything else it has no data for, in any client language.
+
 ## 0.7.1 (2026-12-02)
 
 - Jewelry cards keep the stats they change, so an upgraded ring shows "Radius 67 → 91" on the website.

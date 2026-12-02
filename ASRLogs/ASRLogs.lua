@@ -63,12 +63,44 @@ local function Phase()
 	return AZS_RUN and AZS_RUN.ph;
 end
 
--- A meter's lines as { name, spell, dmg } with the most first.
+-- Each meter line's icon by name, as the game's own meter draws it: the line's icon spell (an
+-- amulet's, a proc's) or its spell. AZS_METER drops the icon spell, so the raw lines fill this.
+local iconByName = {};
+local METER_FIELDS = { "name", "dmg", "dps", "share", "proc", "spell", "iconSpell" };
+local function IconName(id)
+	local _, _, tex = GetSpellInfo(tonumber(id) or 0);
+	if not tex or tex == "" then
+		return nil;
+	end
+	local name = string.gsub(tex, "^.*[\\/]", "");
+	if string.lower(name) == "inv_misc_questionmark" then
+		return nil;
+	end
+	return name;
+end
+local function NoteIcons(msg)
+	if not AZS_List then
+		return;
+	end
+	local list = AZS_List(msg or "", METER_FIELDS);
+	for i = 1, table.getn(list) do
+		local l = list[i];
+		if l.name and not iconByName[l.name] then
+			if tonumber(l.spell) == 0 and l.name == "Lifesteal" then
+				iconByName[l.name] = "Spell_Shadow_LifeDrain02";
+			else
+				iconByName[l.name] = IconName(l.iconSpell) or IconName(l.spell);
+			end
+		end
+	end
+end
+
+-- A meter's lines as { name, spell, dmg, icon } with the most first.
 local function CopyMeter(lines)
 	local out = {};
 	for i = 1, table.getn(lines or {}) do
 		local l = lines[i];
-		table.insert(out, { name = l.name, spell = tonumber(l.spell), dmg = Num(l.dmg) });
+		table.insert(out, { name = l.name, spell = tonumber(l.spell), dmg = Num(l.dmg), icon = l.name and iconByName[l.name] });
 	end
 	table.sort(out, function(a, b) return a.dmg > b.dmg; end);
 	return out;
@@ -400,7 +432,8 @@ local function Snapshot()
 	if table.getn(crits) > 0 then
 		cur.crits = {};
 		for i = 1, table.getn(crits) do
-			table.insert(cur.crits, { name = crits[i].name, spell = tonumber(crits[i].spell), best = Num(crits[i].best) });
+			table.insert(cur.crits, { name = crits[i].name, spell = tonumber(crits[i].spell), best = Num(crits[i].best),
+				icon = crits[i].name and iconByName[crits[i].name] });
 		end
 	end
 	cur.talents = Talents(classToken) or cur.talents;
@@ -544,7 +577,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.7.1",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.7.2",
 		key = key,
 		id = id,
 		char = name,
@@ -799,6 +832,10 @@ frame:SetScript("OnEvent", function(self, event, name)
 			if hooksecurefunc then
 				hooksecurefunc("SendAddonMessage", OnCommand);
 			end
+			-- the raw meter lines, for each line's icon
+			AZS.On("AZSMETER", NoteIcons);
+			AZS.On("AZSHEAL", NoteIcons);
+			AZS.On("AZSBOSSDMG", NoteIcons);
 			AZS.On("AZSCRITS", function(msg)
 				if AZS_List then
 					crits = AZS_List(msg or "", { "name", "best", "spell" });
