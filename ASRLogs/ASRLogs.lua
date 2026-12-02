@@ -251,6 +251,10 @@ local function Track(kind, quiet)
 		elseif entry.level > old.level then
 			entry.pick.act = "up";
 			entry.pick.from = old.pick.rank;
+			-- a ring's or amulet's stats before the upgrade ("Radius 67" before "Radius 91")
+			if old.pick.text and old.pick.text ~= entry.pick.text then
+				entry.pick.fromText = old.pick.text;
+			end
 			CardFor(entry.pick);
 			AddPick(entry.pick);
 		end
@@ -268,7 +272,8 @@ end
 -- Each hand the server deals (AZSCARDS: a level-up's spells or a chest's jewelry, parsed by the
 -- game's Cards.lua into AZS_CARDS first) is kept with what became of it, read from the commands the
 -- card screen sends (AZSCMD "pick 2", "reroll", "skip", "banish 1", "close"). A spell card's
--- `lines` are the server's "d12:30:42" (the bonus, then the spell's total before and after).
+-- `lines` are the server's "d12:30:42" (the bonus, then the spell's total before and after); a
+-- jewelry card's `detail` the stats it moves, "name=before=after=way" joined by "^".
 
 local MAX_HANDS = 300;
 local hand, handSign;      -- the hand up now, until something is done with it
@@ -293,7 +298,7 @@ local function OnCards()
 		local c = list[i];
 		if f.kind == "jewel" then
 			table.insert(cards, { mode = c.mode, r = Num(c.rarity), icon = c.icon, name = c.name,
-				effect = c.effect, slot = c.slot });
+				effect = c.effect, slot = c.slot, detail = c.detail });
 		else
 			table.insert(cards, { key = c.key, spell = tonumber(c.spell), rank = Num(c.rank), r = Num(c.rarity),
 				new = Num(c.new), lines = c.lines });
@@ -341,6 +346,8 @@ CardFor = function(pick)
 		pick.cr = card.r;
 		pick.lines = card.lines;
 		pick.mode = card.mode;
+		-- a jewelry card's stats it moves, "Radius=67=91=+" joined by "^"
+		pick.detail = card.detail;
 	end
 end
 
@@ -537,7 +544,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.7.0",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.7.1",
 		key = key,
 		id = id,
 		char = name,

@@ -2,6 +2,12 @@
 
 Versions 0.1.0 to 0.3.0 were not kept when they were replaced. Their commits here were rebuilt from the changes made in each version, so they may differ in small details from the files that were installed at the time.
 
+## 0.7.1 (2026-12-02)
+
+- Jewelry cards keep the stats they change, so an upgraded ring shows "Radius 67 → 91" on the website.
+- A ring's or amulet's upgrade keeps its stats from before as well.
+- The website now shows each spell card's bonus with the spell's total before and after, such as "+12% damage (30% → 42%)".
+
 ## 0.7.0 (2026-12-02)
 
 - Records every hand of cards: each level-up's spells and each chest's jewelry, with every card's rarity, rank and bonuses, and what you did with the hand (picked, rerolled, skipped, banished a card, or put it away).

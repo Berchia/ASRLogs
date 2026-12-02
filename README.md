@@ -22,6 +22,8 @@ Play a run. When it ends, the addon says so in chat. Then do one of these:
 
 Addons can't use the network, so the uploader (a small program on your PC) does the sending.
 
+To delete runs later, make an account on the website (a name and a password, no email) and upload while signed in. For the uploader, put the key from your account page in its `config.json` as `"token"`.
+
 ## Settings
 
 Type `/asrlogs`, or open Interface → AddOns → ASR Logs, for the settings window:
@@ -53,7 +55,7 @@ For each run:
 - Zone, difficulty, mode, class, result, time, level, kills, bosses and gold.
 - Damage and healing by ability, with a sample every 5 seconds for the DPS timeline.
 - Boss fights: when each boss came and fell, and damage by ability during the fight, rift bosses included.
-- Every ability, jewelry and armor pick and upgrade, with its time, and the card it came from: rarity and bonuses (0.7+).
+- Every ability, jewelry and armor pick and upgrade, with its time, and the card it came from: rarity and bonuses with the totals before and after (0.7+), and a ring's or amulet's stats before and after (0.7.1+).
 - Every hand of cards you were dealt, and whether you picked, rerolled, skipped or banished (0.7+).
 - Talents, abilities and ranks, jewelry and armor.
 - Health, shield and damage taken over time, damage taken by source, your stats as they change, and your biggest critical strikes.
