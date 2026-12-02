@@ -17,7 +17,7 @@ local FORMAT = 1;          -- the shape of a run record; the website checks it
 -- where runs are uploaded and looked at (also the .toc's X-Website)
 ASRLOGS_WEBSITE = "asr-logs.azreborn.workers.dev";
 local WEBSITE = ASRLOGS_WEBSITE;
-local ABOUT = "records every run you play: damage by ability over time, boss fights, every pick and upgrade, talents and gear, health, damage taken, stats and the death recap. Upload runs at |cff8cd123" .. WEBSITE .. "|r for run reports, comparisons, builds and rankings.";
+local ABOUT = "records every run you play: damage by ability over time, boss fights, every pick and upgrade (with the card's rarity and bonuses), talents and gear, health, damage taken, stats and the death recap. Upload runs at |cff8cd123" .. WEBSITE .. "|r for run reports, comparisons, builds and rankings.";
 -- How many runs are kept: the game reads and writes the whole file at every login and reload, so
 -- a long list slows those down. The oldest go first (the website keeps what was uploaded).
 local DEFAULT_KEEP, KEEP_MIN, KEEP_MAX = 10, 1, 30;
@@ -178,7 +178,7 @@ end
 -- the same entry with a higher rank (amulet rank, stars, item level, rarity) an upgrade.
 
 local seen = {};           -- kind -> { identity -> { level, row } }, the last line of each kind
-local SaveKit;
+local SaveKit, CardFor;
 
 local function AddPick(p)
 	if not cur then return; end
@@ -246,10 +246,12 @@ local function Track(kind, quiet)
 		local old = before and before[id];
 		if not old then
 			entry.pick.act = "new";
+			CardFor(entry.pick);
 			AddPick(entry.pick);
 		elseif entry.level > old.level then
 			entry.pick.act = "up";
 			entry.pick.from = old.pick.rank;
+			CardFor(entry.pick);
 			AddPick(entry.pick);
 		end
 	end
@@ -260,6 +262,86 @@ local function TrackAll(quiet)
 	Track("spell", quiet);
 	Track("gear", quiet);
 	Track("armor", quiet);
+end
+
+-- ── Card hands (0.7+) ────────────────────────────────────────────────────────────────────────
+-- Each hand the server deals (AZSCARDS: a level-up's spells or a chest's jewelry, parsed by the
+-- game's Cards.lua into AZS_CARDS first) is kept with what became of it, read from the commands the
+-- card screen sends (AZSCMD "pick 2", "reroll", "skip", "banish 1", "close"). A spell card's
+-- `lines` are the server's "d12:30:42" (the bonus, then the spell's total before and after).
+
+local MAX_HANDS = 300;
+local hand, handSign;      -- the hand up now, until something is done with it
+local chosen = {};         -- spell key or jewel name -> the card picked, until the pick shows up
+
+local function HandSign(kind, cards)
+	local parts = { kind or "" };
+	for i = 1, table.getn(cards) do
+		local c = cards[i];
+		table.insert(parts, tostring(c.key or c.name) .. ":" .. tostring(c.r) .. ":" .. tostring(c.rank or ""));
+	end
+	return table.concat(parts, "/");
+end
+
+local function OnCards()
+	if not cur then return; end
+	local f = AZS_CARDS or {};
+	local list = f.cards or {};
+	if table.getn(list) == 0 then return; end
+	local cards = {};
+	for i = 1, table.getn(list) do
+		local c = list[i];
+		if f.kind == "jewel" then
+			table.insert(cards, { mode = c.mode, r = Num(c.rarity), icon = c.icon, name = c.name,
+				effect = c.effect, slot = c.slot });
+		else
+			table.insert(cards, { key = c.key, spell = tonumber(c.spell), rank = Num(c.rank), r = Num(c.rarity),
+				new = Num(c.new), lines = c.lines });
+		end
+	end
+	local sign = HandSign(f.kind, cards);
+	-- the same hand dealt again (put away with Escape and opened, or sent twice) is the same hand
+	if hand and handSign == sign and (not hand.act or hand.act == "close") then
+		hand.act = nil;
+		return;
+	end
+	cur.hands = cur.hands or {};
+	if table.getn(cur.hands) >= MAX_HANDS then
+		hand = nil;
+		return;
+	end
+	hand = { t = Round(RunTime(), 1), kind = f.kind or "spell", src = f.src, lvl = tonumber(f.lvl),
+		cards = cards };
+	handSign = sign;
+	table.insert(cur.hands, hand);
+end
+
+local function OnCommand(prefix, msg)
+	if prefix ~= "AZSCMD" or not cur or not hand or type(msg) ~= "string" then return; end
+	local act, n = string.match(msg, "^(%a+)%s*(%d*)$");
+	if act == "pick" or act == "banish" then
+		local i = tonumber(n);
+		local card = i and hand.cards[i];
+		if not card then return; end
+		hand.act, hand.pick = act, i;
+		if act == "pick" then
+			chosen[card.key or card.name or ""] = card;
+		end
+	elseif act == "reroll" or act == "skip" or act == "close" then
+		hand.act = act;
+	end
+end
+
+-- the card a pick came from: its rarity and bonus lines on the pick
+CardFor = function(pick)
+	local id = pick.kind == "spell" and pick.key or pick.name;
+	local card = id and chosen[id];
+	if card then
+		chosen[id] = nil;
+		pick.cr = card.r;
+		pick.lines = card.lines;
+		pick.mode = card.mode;
+	end
 end
 
 -- The jewelry and armor worn, kept as last seen in the run (the end screen clears them).
@@ -446,6 +528,7 @@ local function Start(id)
 			lastSampleAt = -999;
 			bossStates, openFights, lastFight, lastFightEnd, bannerBosses = {}, {}, nil, nil, {};
 			lastStats = nil;
+			hand, handSign, chosen = nil, nil, {};
 			for j = 1, table.getn(AZS_SCHEDULE or {}) do
 				bossStates[j] = AZS_SCHEDULE[j].state;
 			end
@@ -454,7 +537,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.6.0",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.7.0",
 		key = key,
 		id = id,
 		char = name,
@@ -473,6 +556,7 @@ local function Start(id)
 	lastSampleAt = -999;
 	bossStates, openFights, lastFight, lastFightEnd, bannerBosses = {}, {}, nil, nil, {};
 	lastStats = nil;
+	hand, handSign, chosen = nil, nil, {};
 	for i = 1, table.getn(AZS_SCHEDULE or {}) do
 		bossStates[i] = AZS_SCHEDULE[i].state;
 	end
@@ -703,6 +787,11 @@ frame:SetScript("OnEvent", function(self, event, name)
 			AZS.On("AZSSPELLS", function() Track("spell"); end);
 			AZS.On("AZSGEAR", function() Track("gear"); end);
 			AZS.On("AZSARMOR", function() Track("armor"); end);
+			AZS.On("AZSCARDS", OnCards);
+			-- the card screen's picks, rerolls and skips go to the server as AZSCMD lines
+			if hooksecurefunc then
+				hooksecurefunc("SendAddonMessage", OnCommand);
+			end
 			AZS.On("AZSCRITS", function(msg)
 				if AZS_List then
 					crits = AZS_List(msg or "", { "name", "best", "spell" });

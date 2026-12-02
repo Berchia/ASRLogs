@@ -53,7 +53,8 @@ For each run:
 - Zone, difficulty, mode, class, result, time, level, kills, bosses and gold.
 - Damage and healing by ability, with a sample every 5 seconds for the DPS timeline.
 - Boss fights: when each boss came and fell, and damage by ability during the fight, rift bosses included.
-- Every ability, jewelry and armor pick and upgrade, with its time.
+- Every ability, jewelry and armor pick and upgrade, with its time, and the card it came from: rarity and bonuses (0.7+).
+- Every hand of cards you were dealt, and whether you picked, rerolled, skipped or banished (0.7+).
 - Talents, abilities and ranks, jewelry and armor.
 - Health, shield and damage taken over time, damage taken by source, your stats as they change, and your biggest critical strikes.
 - The death recap when you fall.

@@ -2,6 +2,12 @@
 
 Versions 0.1.0 to 0.3.0 were not kept when they were replaced. Their commits here were rebuilt from the changes made in each version, so they may differ in small details from the files that were installed at the time.
 
+## 0.7.0 (2026-12-02)
+
+- Records every hand of cards: each level-up's spells and each chest's jewelry, with every card's rarity, rank and bonuses, and what you did with the hand (picked, rerolled, skipped, banished a card, or put it away).
+- Each ability upgrade now keeps the card it came from: its rarity and bonuses, such as +20% damage or +15% area. The website shows every upgrade of each ability (all your Consecration picks, for example), what they add up to, and how often top players take each card.
+- Nothing to set up; it works on your next run. Runs from older versions have no card details.
+
 ## 0.6.0 (2026-12-01)
 
 - New settings window. `/asrlogs` opens it, as does a button under Interface → AddOns → ASR Logs. It has:
