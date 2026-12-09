@@ -577,7 +577,7 @@ local function Start(id)
 	end
 	cur = {
 		format = FORMAT,
-		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.7.2",
+		addon = GetAddOnMetadata and GetAddOnMetadata("ASRLogs", "Version") or "0.7.3",
 		key = key,
 		id = id,
 		char = name,

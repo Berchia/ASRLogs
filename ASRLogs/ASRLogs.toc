@@ -1,7 +1,7 @@
 ## Interface: 30300
 ## Title: |cff8cd123ASR|r Logs
 ## Notes: Records every run you play (damage by ability, boss fights, build, survival) for the ASR Logs website: asr-logs.azreborn.workers.dev. /asrlogs
-## Version: 0.7.2
+## Version: 0.7.3
 ## Author: Berchia
 ## X-Website: https://asr-logs.azreborn.workers.dev
 ## X-Source: https://github.com/Berchia/ASRLogs

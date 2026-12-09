@@ -2,6 +2,11 @@
 
 Versions 0.1.0 to 0.3.0 were not kept when they were replaced. Their commits here were rebuilt from the changes made in each version, so they may differ in small details from the files that were installed at the time.
 
+## 0.7.3 (2026-12-08)
+
+- Checked against Azeroth Survivors Reborn 0.8.15: every game event and meter field the addon reads is unchanged, so recording works as before.
+- No new features or fixes; only the version number changed.
+
 ## 0.7.2 (2026-12-02)
 
 - Each damage, healing and critical-strike line keeps the icon the game's own meter shows for it, so the website can show icons for amulets, procs and anything else it has no data for, in any client language.
